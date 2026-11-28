@@ -104,9 +104,9 @@ def _append_submission(
     roll_number: str,
     amount: float,
     method: str,
-    screenshot_name: str,
-    screenshot_bytes: bytes,
-) -> tuple[dict[str, str], Path]:
+    screenshot_name: str | None = None,
+    screenshot_bytes: bytes | None = None,
+) -> tuple[dict[str, str], Path | None]:
     name = name.strip()
     roll_number = roll_number.strip()
     if not name:
@@ -119,8 +119,6 @@ def _append_submission(
         raise ValueError("Enter an amount greater than zero.")
     if method not in ("Cash", "Easypaisa"):
         raise ValueError("Choose a payment method.")
-    if not screenshot_bytes:
-        raise ValueError("The screenshot is empty. Please upload it again.")
 
     path = csv_path()
     try:
@@ -135,12 +133,16 @@ def _append_submission(
             raise ValueError("This roll number is already recorded for that semester.")
 
     number = _next_number(rows)
-    suffix = Path(screenshot_name).suffix.lower()
-    if suffix not in IMAGE_EXTENSIONS:
-        suffix = ".png"
-    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    filename = f"{number:03d}_{_safe_part(name)}_{_safe_part(roll_number)}_{stamp}{suffix}"
-    saved_image = screenshot_dir() / filename
+    saved_image: Path | None = None
+    screenshot_note = "Screenshot via email"
+    if screenshot_name and screenshot_bytes:
+        suffix = Path(screenshot_name).suffix.lower()
+        if suffix not in IMAGE_EXTENSIONS:
+            suffix = ".png"
+        stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        filename = f"{number:03d}_{_safe_part(name)}_{_safe_part(roll_number)}_{stamp}{suffix}"
+        saved_image = screenshot_dir() / filename
+        screenshot_note = f"Screenshot: {filename}"
 
     amount_text = f"{amount:g}"
     row = {
@@ -154,20 +156,23 @@ def _append_submission(
         "Payment Method": method,
         "Date Paid": date.today().isoformat(),
         "Status": "Paid",
-        "Notes": f"Screenshot: {filename}",
+        "Notes": screenshot_note,
     }
 
     try:
-        saved_image.write_bytes(screenshot_bytes)
+        if saved_image is not None and screenshot_bytes:
+            saved_image.write_bytes(screenshot_bytes)
         with path.open("a", encoding="utf-8", newline="") as handle:
             csv.DictWriter(handle, fieldnames=FIELDS, extrasaction="ignore").writerow(row)
     except PermissionError as exc:
-        saved_image.unlink(missing_ok=True)
+        if saved_image is not None:
+            saved_image.unlink(missing_ok=True)
         raise StorageError(
             f"Cannot write to {path}. Close the file in Excel, then try again."
         ) from exc
     except OSError as exc:
-        saved_image.unlink(missing_ok=True)
+        if saved_image is not None:
+            saved_image.unlink(missing_ok=True)
         raise StorageError(f"Could not save the submission: {exc}") from exc
 
     return row, saved_image
@@ -180,9 +185,9 @@ def append_submission(
     roll_number: str,
     amount: float,
     method: str,
-    screenshot_name: str,
-    screenshot_bytes: bytes,
-) -> tuple[dict[str, str], Path]:
+    screenshot_name: str | None = None,
+    screenshot_bytes: bytes | None = None,
+) -> tuple[dict[str, str], Path | None]:
     with _WRITE_LOCK:
         return _append_submission(
             name=name,

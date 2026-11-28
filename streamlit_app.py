@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+from urllib.parse import quote
+
 import streamlit as st
 
-from storage import StorageError, append_submission, csv_path, ensure_storage, screenshot_dir
+from storage import StorageError, append_submission, csv_path, ensure_storage
+
+ORGANIZER_EMAIL = "usakhan3231@gmail.com"
 
 st.set_page_config(page_title="Party payment submission", page_icon=":material/receipt:")
 
@@ -11,10 +15,24 @@ if "form_nonce" not in st.session_state:
 
 if "success_message" in st.session_state:
     st.success(st.session_state["success_message"], icon=":material/check_circle:")
+    if "mail_subject" in st.session_state:
+        subject = quote(st.session_state["mail_subject"])
+        st.link_button(
+            "Email payment screenshot",
+            f"mailto:{ORGANIZER_EMAIL}?subject={subject}",
+            icon=":material/mail:",
+            width="stretch",
+        )
+        del st.session_state["mail_subject"]
     del st.session_state["success_message"]
 
 st.title("Party payment submission")
-st.write("Enter your details and upload a screenshot of your payment to confirm your place.")
+st.write("Enter your details to confirm your payment for the welcome party.")
+st.info(
+    f"After submitting, email your payment screenshot to {ORGANIZER_EMAIL} "
+    "with the subject: NAME – ROLL NUMBER – SEMESTER.",
+    icon=":material/mail:",
+)
 
 try:
     ensure_storage()
@@ -58,42 +76,34 @@ with st.form("payment_form", border=True):
         required=True,
         key=f"method_{nonce}",
     )
-    screenshot = st.file_uploader(
-        "Payment screenshot",
-        type=["png", "jpg", "jpeg", "webp"],
-        key=f"screenshot_{nonce}",
-        help="Upload a clear image of your payment confirmation.",
-    )
     submitted = st.form_submit_button(
-        "Submit payment",
+        "Submit details",
         type="primary",
         icon=":material/send:",
         width="stretch",
     )
 
 if submitted:
-    if screenshot is None:
-        st.error("Upload your payment screenshot before submitting.", icon=":material/image:")
+    try:
+        row, _ = append_submission(
+            name=name or "",
+            semester=semester or "",
+            roll_number=roll_number or "",
+            amount=float(amount or 0),
+            method=method or "Cash",
+        )
+    except (StorageError, ValueError) as exc:
+        st.error(str(exc), icon=":material/error:")
     else:
-        try:
-            row, saved_image = append_submission(
-                name=name or "",
-                semester=semester or "",
-                roll_number=roll_number or "",
-                amount=float(amount or 0),
-                method=method or "Cash",
-                screenshot_name=screenshot.name,
-                screenshot_bytes=bytes(screenshot.getbuffer()),
-            )
-        except (StorageError, ValueError) as exc:
-            st.error(str(exc), icon=":material/error:")
-        else:
-            st.session_state["success_message"] = (
-                f"Thanks, {row['Name']}! Payment #{row['S.No']} is recorded "
-                f"({row['Payment Method']} {row['Total Amount']}). "
-                f"Screenshot saved as {saved_image.name}."
-            )
-            st.session_state["form_nonce"] += 1
-            st.rerun()
+        st.session_state["success_message"] = (
+            f"Thanks, {row['Name']}! Payment #{row['S.No']} is recorded "
+            f"({row['Payment Method']} {row['Total Amount']}). "
+            "Now email your screenshot using the button below."
+        )
+        st.session_state["mail_subject"] = (
+            f"{row['Name']} - {row['Roll Number']} - {row['Semester']}"
+        )
+        st.session_state["form_nonce"] += 1
+        st.rerun()
 
-st.caption(f"Submissions go to {csv_path()} and screenshots to {screenshot_dir()}.")
+st.caption(f"Submissions go to {csv_path()}. Screenshots are sent by email.")
